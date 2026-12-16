@@ -63,13 +63,31 @@ export const PresenceRequestSchema = z.object({
   activity: ActivityInputSchema.nullable(),
 });
 
+/** Strip what people commonly paste around a token: quotes, an "authorization:" label, a "Bearer " prefix. */
+export function normalizeToken(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^authorization\s*:\s*/i, "")
+    .replace(/^bearer\s+/i, "")
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .trim();
+}
+
+/** A hint when the value doesn't look like a Discord user token (≈70 chars, 3 dot-separated parts). Never echoes the value. */
+export function tokenShapeHint(token: string): string | null {
+  const parts = token.split(".").length;
+  if (token.length <= 120 && parts === 3) return null;
+  return `What you pasted doesn't look like a Discord user token: it is ${token.length} characters in ${parts} dot-separated part${parts === 1 ? "" : "s"}, but a user token is about 70 characters in 3 parts. Copy only the value of the "authorization" request header (see the README).`;
+}
+
 export const TokenRequestSchema = z.object({
   token: z
     .string()
-    .trim()
+    .transform(normalizeToken)
+    .pipe(z.string()
     .min(20, "That does not look like a Discord token")
     .max(1000, "Token is longer than 1000 characters")
-    .regex(/^[A-Za-z0-9._-]+$/, "Token contains invalid characters"),
+    .regex(/^[A-Za-z0-9._-]+$/, "Token contains invalid characters (spaces or symbols). Copy only the token value.")),
 });
 
 export const AuthRequestSchema = z.object({ password: z.string().min(1).max(256) });

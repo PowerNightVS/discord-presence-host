@@ -18,8 +18,15 @@ export async function verifyToken(token: string): Promise<VerifyResult> {
   } catch (e) {
     return { ok: false, reason: "upstream", message: `Could not reach Discord: ${e instanceof Error ? e.message : "network error"}` };
   }
-  if (res.status === 401 || res.status === 403) {
-    return { ok: false, reason: "invalid", message: "Discord rejected this token (401). Copy a fresh one and try again." };
+  if (res.status === 401) {
+    return { ok: false, reason: "invalid", message: "Discord says this token is invalid (HTTP 401). It may be expired, or not a user token. Copy a fresh one and try again." };
+  }
+  if (res.status === 403) {
+    return {
+      ok: false,
+      reason: "upstream",
+      message: "Discord refused the check (HTTP 403). This usually means Discord or Cloudflare blocked the server's request, not that the token is wrong. Wait a few minutes and try again.",
+    };
   }
   if (res.status === 429) {
     const retry = Number(res.headers.get("retry-after") ?? "5");
