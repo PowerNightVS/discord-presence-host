@@ -26,6 +26,7 @@ so the worker runs anywhere that can make outbound HTTPS and WebSocket connectio
 |---|:-:|:-:|---|
 | `UPSTASH_REDIS_REST_URL` | ✅ | ✅ | From the Upstash console → your DB → REST API |
 | `UPSTASH_REDIS_REST_TOKEN` | ✅ | ✅ | Same place. Use the read/write token |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | auto | — | Injected when Upstash is connected through the Vercel Marketplace. Used if `UPSTASH_*` is unset. On the worker, set `UPSTASH_*` to the same values |
 | `TOKEN_ENC_KEY` | ✅ | ✅ | **Must be identical on both sides.** `openssl rand -base64 32` |
 | `APP_PASSWORD` | ✅ | — | Dashboard password (≥ 8 chars). Changing it signs everyone out |
 | `PORT` | — | optional | `/healthz` port, default `8080` |
