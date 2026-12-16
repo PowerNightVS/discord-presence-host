@@ -5,6 +5,8 @@ import { MAX_FIELD, STREAM_URL_RE } from "../lib/schemas";
 export interface GatewayActivity {
   name: string;
   type: 0 | 1 | 2 | 3 | 4 | 5;
+  /** Lets the client resolve the real game name/icon. Never sent with type 4. No `assets`. */
+  application_id?: string;
   url?: string;
   details?: string;
   state?: string;
@@ -42,10 +44,12 @@ export function buildActivity(a: ActivityInput, startedAt: number): GatewayActiv
   if (!name) return null;
   if (a.kind === "streaming") {
     // Invalid URL degrades to "Playing" rather than sending a payload Discord ignores.
-    if (!a.url || !STREAM_URL_RE.test(a.url)) return { name, type: 0 };
-    return { name, type: 1, url: a.url };
+    const base: GatewayActivity = !a.url || !STREAM_URL_RE.test(a.url) ? { name, type: 0 } : { name, type: 1, url: a.url };
+    if (a.applicationId) base.application_id = a.applicationId;
+    return base;
   }
   const act: GatewayActivity = { name, type: TYPE[a.kind] };
+  if (a.applicationId) act.application_id = a.applicationId;
   const details = clip(a.details);
   const state = clip(a.state);
   if (details) act.details = details;

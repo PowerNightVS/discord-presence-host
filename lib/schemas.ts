@@ -24,6 +24,8 @@ export const ActivityInputSchema = z
     details: optField,
     state: optField,
     url: z.string().trim().max(512).optional(),
+    /** Discord application (game) ID; makes the client render a real game card with icon. */
+    applicationId: z.string().regex(/^\d{17,20}$/, "Application ID must be 17–20 digits").optional(),
     elapsed: z.boolean().default(false),
   })
   .superRefine((a, ctx) => {

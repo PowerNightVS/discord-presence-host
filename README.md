@@ -192,6 +192,35 @@ docker run -d --name dph --restart=always --env-file .env discord-presence-host
 - **`/healthz`** on `$PORT` returns `200 {"ok":true,"state":"connected","uptimeSec":…,"latencyMs":…}`.
 - **Force reconnect** in the dashboard bumps `config.reconnectNonce`. The worker closes with 4000 and resumes on its next poll.
 
+### Game cards (application IDs)
+
+A bare `{"name":"Valorant","type":0}` renders a generic card with no icon. When the activity carries the
+game's `application_id`, Discord resolves the real game card: icon, registry name and store art.
+The worker sends `application_id` on Playing / Watching / Listening / Competing / Streaming activities.
+It never sends it on custom status (type 4), and never sends `assets`, because game apps resolve their own art.
+
+| Preset | `name` sent | application_id | Registry name (verified 2026-12-16) |
+|---|---|---|---|
+| Valorant | `VALORANT` | `700136079562375258` | VALORANT |
+| Minecraft | `Minecraft` | `1402418491272986635` | Minecraft |
+| Counter-Strike 2 | `Counter-Strike 2` | `1158877933042143272` | Counter-Strike 2 |
+| League of Legends | `League of Legends` | `1402418696126992445` | League of Legends |
+| GTA V | `Grand Theft Auto V Enhanced` | `1421192030440263791` | Grand Theft Auto V Enhanced |
+| Spotify | `Spotify` | `207646673902501888` | StreamKit Overlay (the app Discord's own Spotify card uses) |
+
+For GTA V Legacy, type the name `Grand Theft Auto V Legacy` with application ID `1402418714716143646`.
+
+To check any ID: `curl https://discord.com/api/v9/applications/<id>/rpc`. The `name` field is the registry title.
+
+- **`name` must match the real title exactly**, as the registry returns it. A mismatched name can show up as
+  separate text on the card.
+- **A wrong ID degrades quietly.** An unknown or bogus ID makes the card fall back to the literal `name` as plain
+  text. Nothing errors and the activity is not dropped, so check a real client after adding a new ID.
+- **Spotify cards are static.** They show "Listening to Spotify" with no real track, album art or moving
+  play bar, even if you add a `sync_id`. Real Spotify presence comes only from Discord's Spotify account connection.
+- The dashboard has a free-text **Application ID** field under the activity name, for games not in the presets.
+  Leave it blank to show the name as plain text.
+
 ### Latency
 
 The worker reads config every `CONFIG_POLL_MS` (default **20 s**, as specced). Worst case,

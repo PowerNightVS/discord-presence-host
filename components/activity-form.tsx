@@ -11,10 +11,12 @@ export interface Draft {
   details: string;
   state: string;
   url: string;
+  /** Optional Discord application ID; blank = plain-text card. */
+  applicationId: string;
   elapsed: boolean;
 }
 
-export const EMPTY_DRAFT: Draft = { status: "online", kind: "playing", name: "", details: "", state: "", url: "", elapsed: true };
+export const EMPTY_DRAFT: Draft = { status: "online", kind: "playing", name: "", details: "", state: "", url: "", applicationId: "", elapsed: true };
 
 export function draftFromConfig(c: PresenceConfig): Draft {
   const a = c.activity;
@@ -25,6 +27,7 @@ export function draftFromConfig(c: PresenceConfig): Draft {
     details: a?.details ?? "",
     state: a?.state ?? "",
     url: a?.url ?? "",
+    applicationId: a?.applicationId ?? "",
     elapsed: a?.elapsed ?? true,
   };
 }
@@ -39,6 +42,7 @@ export function draftFromPreset(p: Preset, current: Draft): Draft {
     details: a?.details ?? "",
     state: a?.state ?? "",
     url: a?.url ?? "",
+    applicationId: a?.applicationId ?? "",
     elapsed: a?.elapsed ?? false,
   };
 }
@@ -53,11 +57,15 @@ export function draftToActivity(d: Draft): ActivityInput | null {
     details: d.details.trim() || undefined,
     state: d.state.trim() || undefined,
     url: d.kind === "streaming" ? d.url.trim() : undefined,
+    applicationId: d.kind !== "custom" && d.applicationId.trim() ? d.applicationId.trim() : undefined,
     elapsed: d.elapsed,
   };
 }
 
+export const APP_ID_RE = /^\d{17,20}$/;
+
 export function draftError(d: Draft): string | null {
+  if (d.kind !== "custom" && d.applicationId.trim() && !APP_ID_RE.test(d.applicationId.trim())) return "Application ID must be 17–20 digits";
   if (d.kind === "streaming" && d.name.trim() && !STREAM_URL_RE.test(d.url.trim())) return "Streaming needs a https://twitch.tv/… or https://youtube.com/… URL";
   return null;
 }
@@ -97,6 +105,23 @@ export function ActivityForm({ draft, onChange }: { draft: Draft; onChange: (d: 
             <span>Name</span> <Counter v={draft.name} />
           </Label>
           <Input id="name" value={draft.name} onChange={(e) => set("name", e.target.value)} placeholder="Valorant (empty = clear)" />
+        </div>
+      )}
+      {!custom && (
+        <div className="sm:col-span-2">
+          <Label htmlFor="appid">Application ID (optional)</Label>
+          <Input
+            id="appid"
+            inputMode="numeric"
+            value={draft.applicationId}
+            onChange={(e) => set("applicationId", e.target.value.replace(/[^\d]/g, ""))}
+            placeholder="e.g. 700136079562375258"
+            className="font-mono"
+          />
+          <p className="mt-1 text-[11px] text-muted">
+            Makes the card render as the real game, with its icon and registry name. Leave blank to show the name as plain text.
+            The name above should match the game&apos;s exact title.
+          </p>
         </div>
       )}
       {!custom && !streaming && (
