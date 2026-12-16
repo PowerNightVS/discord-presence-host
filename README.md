@@ -105,7 +105,18 @@ vercel --prod
 
 ## Host the worker
 
-It is the same `dist/worker.js` on every host. Ranked by cost:
+It is the same `dist/worker.js` on every host. 
+
+**Default: Vercel Daemons (public beta).** `vercel.json` declares a daemon named
+`gateway` built from the root `Dockerfile`: 1 instance in `iad1`, 1 GiB, with a
+`/healthz` liveness probe. It starts with every *production* deployment (never on
+previews) and gets the project's env vars (`DATABASE_URL`, `TOKEN_ENC_KEY`), so there
+is nothing else to set up. Logs appear in the project's Logs with source `daemon`.
+Stop it by setting `instances` to `{ "iad1": 0 }` and deploying. Hobby counts every
+hour the instance runs against the monthly Active CPU / Provisioned Memory quota;
+when that runs out the daemon stops until the next month.
+
+Other hosts, ranked by cost:
 
 | Host | Cost | Effort | Notes |
 |---|---|---|---|
@@ -113,7 +124,7 @@ It is the same `dist/worker.js` on every host. Ranked by cost:
 | **Oracle Cloud Always Free** (Ampere A1 or E2.1.Micro VM) | Free | Medium | Card needed for sign-up, but Always Free resources are not charged. Use systemd |
 | **Fly.io** | ~$2/mo (shared-cpu-1x, 256 MB) | Easiest | Needs a card. Docker image, restarts automatically |
 
-Each host needs the worker env vars: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `TOKEN_ENC_KEY`.
+Each host needs the worker env vars: `DATABASE_URL` (or the Upstash pair) and `TOKEN_ENC_KEY`.
 
 ### Option A: Fly.io
 
