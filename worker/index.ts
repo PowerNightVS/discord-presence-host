@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import { decryptToken, maskToken } from "../lib/crypto";
 import { K } from "../lib/keys";
 import { pushLog } from "../lib/log";
-import { withRedis } from "../lib/redis";
+import { withKv } from "../lib/kv";
 import type { LastBeat, LogLevel, Session, WorkerState } from "../lib/schemas";
 import { ConfigPoller, configChanged, type ConfigSnapshot } from "./config";
 import { GatewayClient } from "./gateway";
@@ -27,8 +27,8 @@ let undecryptableCipher: string | null = null;
 const log = (level: LogLevel, msg: string): void => void pushLog("worker", level, msg);
 
 /** Best-effort Redis write; a Redis outage must never take the gateway down. */
-function bg(label: string, fn: Parameters<typeof withRedis>[0]): void {
-  withRedis(fn).catch((e: unknown) => console.error(`[redis] ${label}: ${e instanceof Error ? e.message : String(e)}`));
+function bg(label: string, fn: Parameters<typeof withKv>[0]): void {
+  withKv(fn).catch((e: unknown) => console.error(`[store] ${label}: ${e instanceof Error ? e.message : String(e)}`));
 }
 
 function writeSession(state: WorkerState = gw.currentState): void {
@@ -42,12 +42,12 @@ function writeSession(state: WorkerState = gw.currentState): void {
     updatedAt: Date.now(),
     nextRetryAt: gw.nextRetryAt,
   };
-  bg("session", (r) => r.set(K.session, JSON.stringify(s)));
+  bg("session", (k) => k.set(K.session, JSON.stringify(s)));
 }
 
 function writeBeat(): void {
   const b: LastBeat = { at: Date.now(), latencyMs: gw.latencyMs };
-  bg("lastBeat", (r) => r.set(K.lastBeat, JSON.stringify(b)));
+  bg("lastBeat", (k) => k.set(K.lastBeat, JSON.stringify(b)));
 }
 
 // ------------------------------------------------------------------ gateway → Redis
@@ -62,12 +62,12 @@ gw.on("state", (s) => {
 });
 gw.on("ready", ({ user, sessionId, connectedAt: at }) => {
   connectedAt = at;
-  bg("ready", async (r) => {
-    const p = r.pipeline();
-    p.set(K.user, JSON.stringify(user));
-    p.set(K.tokenValid, "true");
-    await p.exec();
-  });
+  bg("ready", (k) =>
+    k.setMany([
+      [K.user, JSON.stringify(user)],
+      [K.tokenValid, "true"],
+    ]),
+  );
   writeSession("connected");
   console.log(`[worker] session ${sessionId.slice(0, 6)}… ready`);
 });
@@ -79,11 +79,11 @@ gw.on("heartbeat", () => {
   writeBeat();
 });
 gw.on("reconnecting", () => {
-  bg("reconnects", (r) => r.incr(K.reconnects));
+  bg("reconnects", (k) => k.incr(K.reconnects));
 });
 gw.on("invalidToken", () => {
   rejectedCipher = activeCipher;
-  bg("tokenValid", (r) => r.set(K.tokenValid, "false"));
+  bg("tokenValid", (k) => k.set(K.tokenValid, "false"));
   writeSession("token_invalid");
 });
 
@@ -130,7 +130,7 @@ function applySnapshot(snap: ConfigSnapshot, prev: ConfigSnapshot | null): void 
 
 const poller = new ConfigPoller(POLL_MS, {
   onSnapshot: applySnapshot,
-  onError: (e) => console.error(`[worker] Redis poll failed, keeping current connection: ${e.message}`),
+  onError: (e) => console.error(`[worker] database poll failed, keeping current connection: ${e.message}`),
   onPolled: () => {
     // Liveness for the dashboard even while idle; heartbeats also write this.
     writeBeat();
@@ -183,10 +183,10 @@ async function boot(): Promise<void> {
   log("info", `worker started on ${HOST}`);
   // A previous process that was connected means this start is a reconnect.
   try {
-    const prev = await withRedis((r) => r.get<string>(K.session));
-    if (prev && prev.includes('"connected"')) bg("reconnects", (r) => r.incr(K.reconnects));
+    const prev = await withKv((k) => k.get(K.session));
+    if (prev && prev.includes('"connected"')) bg("reconnects", (k) => k.incr(K.reconnects));
   } catch {
-    /* Redis down at boot: poller will keep retrying */
+    /* database down at boot: poller will keep retrying */
   }
   poller.start();
 }

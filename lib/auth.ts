@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { RedisUnavailableError } from "./redis";
+import { StoreUnavailableError } from "./kv";
 
 export const AUTH_COOKIE = "dph_auth";
 const MAX_AGE_SEC = 30 * 24 * 60 * 60;
@@ -64,9 +64,9 @@ export function guarded(handler: (req: NextRequest) => Promise<NextResponse>) {
     try {
       return await handler(req);
     } catch (e) {
-      if (e instanceof RedisUnavailableError) {
+      if (e instanceof StoreUnavailableError) {
         console.error(`[api] ${e.message}`);
-        return json({ error: "Redis is unreachable. Check UPSTASH_REDIS_REST_URL/TOKEN." }, 503);
+        return json({ error: "Database is unreachable. Check DATABASE_URL (or the Upstash variables)." }, 503);
       }
       console.error(`[api] ${e instanceof Error ? e.message : String(e)}`);
       return json({ error: e instanceof Error ? e.message : "Internal error" }, 500);

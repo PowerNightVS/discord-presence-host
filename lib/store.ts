@@ -1,5 +1,5 @@
 import { K, WORKER_STALE_MS } from "./keys";
-import { withRedis } from "./redis";
+import { withKv } from "./kv";
 import {
   DEFAULT_CONFIG,
   DiscordUserSchema,
@@ -15,41 +15,38 @@ import {
 } from "./schemas";
 
 export async function getConfig(): Promise<PresenceConfig> {
-  const raw = await withRedis((r) => r.get<string>(K.config));
+  const raw = await withKv((k) => k.get(K.config));
   return parseJson(PresenceConfigSchema, raw) ?? DEFAULT_CONFIG;
 }
 
 export async function setConfig(cfg: PresenceConfig): Promise<void> {
-  await withRedis((r) => r.set(K.config, JSON.stringify(PresenceConfigSchema.parse(cfg))));
+  await withKv((k) => k.set(K.config, JSON.stringify(PresenceConfigSchema.parse(cfg))));
 }
 
 export async function getUser(): Promise<DiscordUser | null> {
-  const raw = await withRedis((r) => r.get<string>(K.user));
+  const raw = await withKv((k) => k.get(K.user));
   return parseJson(DiscordUserSchema, raw);
 }
 
 /** Save a validated token (ciphertext) and its user in one round-trip. */
 export async function saveToken(cipher: string, user: DiscordUser): Promise<void> {
-  await withRedis(async (r) => {
-    const p = r.multi();
-    p.set(K.token, cipher);
-    p.set(K.user, JSON.stringify(user));
-    p.set(K.tokenValid, "true");
-    await p.exec();
-  });
+  await withKv((k) =>
+    k.setMany([
+      [K.token, cipher],
+      [K.user, JSON.stringify(user)],
+      [K.tokenValid, "true"],
+    ]),
+  );
 }
 
 export async function purgeToken(): Promise<void> {
-  await withRedis((r) => r.del(K.token, K.user, K.tokenValid, K.session));
+  await withKv((k) => k.del([K.token, K.user, K.tokenValid, K.session]));
 }
 
 export async function getSessionView(): Promise<SessionView> {
-  const [vals, rawLog] = await withRedis(async (r) => {
-    const p = r.pipeline();
-    p.mget<(string | null)[]>(K.token, K.tokenValid, K.session, K.lastBeat, K.reconnects, K.user, K.config);
-    p.lrange<string>(K.log, 0, 199);
-    return (await p.exec()) as [(string | null)[], string[]];
-  });
+  const [vals, rawLog] = await withKv((k) =>
+    Promise.all([k.mget([K.token, K.tokenValid, K.session, K.lastBeat, K.reconnects, K.user, K.config]), k.readLog(200)]),
+  );
   const [token, tokenValid, session, lastBeat, reconnects, user, config] = vals;
   const now = Date.now();
   const beat = parseJson(LastBeatSchema, lastBeat);

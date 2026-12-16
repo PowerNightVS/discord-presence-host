@@ -1,5 +1,5 @@
-import { K, LOG_CAP } from "./keys";
-import { withRedis } from "./redis";
+import { LOG_CAP } from "./keys";
+import { withKv } from "./kv";
 import type { LogEntry, LogLevel } from "./schemas";
 
 /**
@@ -14,13 +14,8 @@ export async function pushLog(src: LogEntry["src"], level: LogLevel, msg: string
   else if (level === "warn") console.warn(line);
   else console.log(line);
   try {
-    await withRedis(async (r) => {
-      const p = r.pipeline();
-      p.lpush(K.log, JSON.stringify(entry));
-      p.ltrim(K.log, 0, LOG_CAP - 1);
-      await p.exec();
-    });
+    await withKv((k) => k.pushLog(JSON.stringify(entry), LOG_CAP));
   } catch (e) {
-    console.error(`[log] could not write to Redis: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[log] could not write to the database: ${e instanceof Error ? e.message : String(e)}`);
   }
 }

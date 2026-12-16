@@ -1,5 +1,5 @@
 import { K } from "../lib/keys";
-import { withRedis } from "../lib/redis";
+import { withKv } from "../lib/kv";
 import { DEFAULT_CONFIG, PresenceConfigSchema, parseJson, type PresenceConfig } from "../lib/schemas";
 
 export interface ConfigSnapshot {
@@ -44,7 +44,7 @@ export class ConfigPoller {
   async tick(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     try {
-      const [cfg, token, valid] = await withRedis((r) => r.mget<(string | null)[]>(K.config, K.token, K.tokenValid));
+      const [cfg, token, valid] = await withKv((k) => k.mget([K.config, K.token, K.tokenValid]));
       const snap: ConfigSnapshot = {
         config: parseJson(PresenceConfigSchema, cfg) ?? DEFAULT_CONFIG,
         tokenCipher: token ?? null,

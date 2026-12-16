@@ -68,7 +68,7 @@ export const TokenRequestSchema = z.object({
     .string()
     .trim()
     .min(20, "That does not look like a Discord token")
-    .max(200)
+    .max(1000, "Token is longer than 1000 characters")
     .regex(/^[A-Za-z0-9._-]+$/, "Token contains invalid characters"),
 });
 

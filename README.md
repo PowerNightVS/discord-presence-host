@@ -24,7 +24,8 @@ so the worker runs anywhere that can make outbound HTTPS and WebSocket connectio
 
 | Variable | Dashboard (Vercel) | Worker | Notes |
 |---|:-:|:-:|---|
-| `UPSTASH_REDIS_REST_URL` | ✅ | ✅ | From the Upstash console → your DB → REST API |
+| `DATABASE_URL` | ✅ | ✅ | **Recommended storage.** Postgres connection string for the `dph_app` role (see *Database*). Takes priority over Upstash |
+| `UPSTASH_REDIS_REST_URL` | ✅ | ✅ | Alternative storage. Upstash console → your DB → REST API |
 | `UPSTASH_REDIS_REST_TOKEN` | ✅ | ✅ | Same place. Use the read/write token |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | auto | — | Injected when Upstash is connected through the Vercel Marketplace. Used if `UPSTASH_*` is unset. On the worker, set `UPSTASH_*` to the same values |
 | `TOKEN_ENC_KEY` | ✅ | ✅ | **Must be identical on both sides.** `openssl rand -base64 32` |
@@ -38,9 +39,33 @@ The Discord token is **not** an env var on Vercel. You paste it into the dashboa
 against `GET /users/@me` and stored only if Discord accepts it, encrypted with AES-256-GCM using
 a key derived from `TOKEN_ENC_KEY` via HKDF-SHA256. Logs only ever show `token.slice(0, 8) + "…"`.
 
-### Redis keys
+### Storage keys
 
-`dph:token` (ciphertext) · `dph:config` · `dph:session` · `dph:user` · `dph:lastBeat` · `dph:reconnects` · `dph:tokenValid` · `dph:log` (capped at 200 entries)
+`dph:token` (ciphertext) · `dph:config` · `dph:session` · `dph:user` · `dph:lastBeat` · `dph:reconnects` · `dph:tokenValid` · `dph:log` (capped at 200 entries).
+In Postgres these are rows in `dph.kv`, and the log is the `dph.log` table. In Upstash they are Redis keys.
+
+## Database
+
+Postgres is the default storage. It works with Supabase, Neon or any Postgres 14+.
+
+1. Run [`db/schema.sql`](db/schema.sql) once as the database owner (Supabase: **SQL Editor**). It creates a
+   private `dph` schema (not exposed through Supabase's Data API), two tables with row-level security, and a
+   `dph_app` login role that can only touch those two tables.
+2. Give the role a password: `alter role dph_app with password '<random hex>';` (`openssl rand -hex 24`).
+3. Build `DATABASE_URL` from the **transaction pooler** (Supabase: **Connect** → *Transaction pooler*, port 6543),
+   with the user `dph_app.<project-ref>`:
+
+   ```
+   postgresql://dph_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres
+   ```
+
+4. Set the same `DATABASE_URL` on Vercel and on the worker.
+
+**Why Supabase over Neon here:** the worker reads config every 20 s, so the database never idles. Neon's free plan
+caps compute hours (≈100 CU-hours a month, about 16 days of always-on 0.25 CU). Supabase's free database has no
+hours cap. A free Supabase project pauses after 7 days with **no** activity, which the worker prevents.
+
+With Postgres you can lower `CONFIG_POLL_MS` to `5000` at no extra cost, so presence changes reach Discord in ≤ 10 s.
 
 ## Getting your token
 
@@ -226,8 +251,8 @@ To check any ID: `curl https://discord.com/api/v9/applications/<id>/rpc`. The `n
 
 The worker reads config every `CONFIG_POLL_MS` (default **20 s**, as specced). Worst case,
 a new presence or token reaches Discord after **~20 s plus the 5 s presence debounce**. Set
-`CONFIG_POLL_MS=5000` for ≤ 10 s. That costs about 4× the Redis commands: roughly 520k per month
-for polling alone, which is over Upstash's free 500k/month.
+`CONFIG_POLL_MS=5000` for ≤ 10 s. On Postgres that is free. On Upstash it costs about 4× the commands, roughly
+520k per month for polling alone, which is over the free 500k/month.
 
 ## Close codes
 
